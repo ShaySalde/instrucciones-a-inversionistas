@@ -2499,7 +2499,8 @@ function classifyTapeRows(dat, cfg, idx){
     }
   }
   for(const g of bankGrp.values()){ delete g._fName; delete g._fNit; }  // limpia flags internos
-  return { grp, bankGrp };
+  // fuenteNits: NITs vistos como fuente de fondeo (para el auto-recuerdo que los persiste).
+  return { grp, bankGrp, fuenteNits: Array.from(fuenteNitSet) };
 }
 
 async function runIndividual(){
@@ -2525,9 +2526,20 @@ async function runIndividual(){
   // Partición: fuente de fondeo con valor = abono a crédito (banco); vacía = restitución al
   // inversionista, salvo que el titular sea un banco (NIT configurado, o NIT/nombre que ya
   // aparece como fuente de fondeo en este tape) → también abono a crédito. Ver classifyTapeRows.
-  const { grp, bankGrp } = classifyTapeRows(dat, SIIGO_CFG, {
+  const { grp, bankGrp, fuenteNits } = classifyTapeRows(dat, SIIGO_CFG, {
     iFuente, iNitFuente, iInvName, iNitInvDat
   });
+  // Auto-recuerdo: guarda en "NITs de bancos" los NITs que salieron como fuente de fondeo, para
+  // reconocer al banco en tapes FUTUROS aunque venga solo como inversionista titular (sin config).
+  if(window.api && window.api.siigoLearnBankNits && fuenteNits && fuenteNits.length){
+    try {
+      const res = await window.api.siigoLearnBankNits(fuenteNits);
+      if(res && Array.isArray(res.bankNits)){
+        SIIGO_CFG.bankNits = res.bankNits; // refleja en memoria para los siguientes tapes de esta sesión
+        if(res.added) log("• Recordé " + res.added + " NIT(s) de banco (fuente de fondeo) para próximos tapes.", "ok");
+      }
+    } catch(_){}
+  }
   const investors = Array.from(grp.keys()).sort((a,b) => a.localeCompare(b, "es", { sensitivity:"base" }));
   const banks = Array.from(bankGrp.values()).sort((a,b) => (a.name||"").localeCompare(b.name||"", "es", { sensitivity:"base" }));
   log("• Inversionistas: " + investors.length + " · Abonos a crédito (banco): " + banks.length);

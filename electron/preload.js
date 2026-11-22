@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("api", {
   // Siigo (comprobantes contables)
   siigoGetConfig: () => ipcRenderer.invoke("siigo:getConfig"),
   siigoSaveConfig: (payload) => ipcRenderer.invoke("siigo:saveConfig", payload),
+  siigoLearnBankNits: (nits) => ipcRenderer.invoke("siigo:learnBankNits", nits),
   siigoVerify: () => ipcRenderer.invoke("siigo:verify"),
   siigoGetDocumentTypes: (type) => ipcRenderer.invoke("siigo:getDocumentTypes", type),
   siigoGetAccounts: () => ipcRenderer.invoke("siigo:getAccounts"),

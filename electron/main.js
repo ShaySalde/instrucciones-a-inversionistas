@@ -367,6 +367,27 @@ function saveSiigoConfig({ partnerId, username, accessKey, documentId, creditAcc
   return getSiigoConfigPublic();
 }
 
+// Auto-recuerdo de bancos: añade NITs (los que aparecen como "fuente de fondeo" al procesar un
+// tape) a la lista `siigoBankNits`, SIN tocar credenciales ni otros campos (a diferencia de
+// saveSiigoConfig). Así, cuando el banco vuelva a venir solo como inversionista titular, se
+// reconoce como abono a crédito sin configurar nada a mano. Devuelve la lista y cuántos agregó.
+function learnBankNits(nits) {
+  const s = loadSettingsRaw();
+  const out = [];
+  const seen = new Set();
+  for (const n of (Array.isArray(s.siigoBankNits) ? s.siigoBankNits : [])) {
+    const d = nitNoDV(n);
+    if (d && !seen.has(d)) { seen.add(d); out.push(d); }
+  }
+  let added = 0;
+  for (const n of (Array.isArray(nits) ? nits : [])) {
+    const d = nitNoDV(n);
+    if (d && !seen.has(d)) { seen.add(d); out.push(d); added++; }
+  }
+  if (added) { s.siigoBankNits = out; writeJson(settingsPath(), s); }
+  return { bankNits: out, added };
+}
+
 // Cuentas contables por inversionista (Nombre + NIT): { [invId]: { name, nit, debit, credit } }
 function loadSiigoAccounts() { return readJson(siigoAccountsPath(), {}); }
 function setSiigoAccount({ name, nit, debit, credit, debitNit }) {
@@ -517,6 +538,7 @@ ipcMain.handle("dir:import", (_e, entries) => importDirectory(entries));
 // ---- Siigo ----
 ipcMain.handle("siigo:getConfig", () => getSiigoConfigPublic());
 ipcMain.handle("siigo:saveConfig", (_e, payload) => saveSiigoConfig(payload || {}));
+ipcMain.handle("siigo:learnBankNits", (_e, nits) => learnBankNits(nits));
 ipcMain.handle("siigo:verify", async () => {
   try { await siigoAuth(); return { ok: true }; }
   catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
