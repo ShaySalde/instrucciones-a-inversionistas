@@ -691,8 +691,21 @@ ipcMain.handle("siigo:createJournal", async (_e, p) => {
   } catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
 });
 
+// Lista blanca de dominios que la app puede abrir en el navegador del sistema. Cualquier
+// otra URL se bloquea: así ni un enlace manipulado puede usarse para sacar datos a un sitio
+// externo (el renderer nunca pasa datos del tape a openExternal; esto es defensa en profundidad).
+const EXTERNAL_LINK_ALLOWLIST = ["liquitech.co", "siigo.com", "google.com", "support.google.com"];
+function isAllowedExternal(url) {
+  try {
+    const u = new URL(String(url));
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+    const host = u.hostname.toLowerCase();
+    return EXTERNAL_LINK_ALLOWLIST.some((d) => host === d || host.endsWith("." + d));
+  } catch (_) { return false; }
+}
+
 ipcMain.handle("shell:openExternal", (_e, url) => {
-  if (typeof url === "string" && /^https?:\/\//i.test(url)) shell.openExternal(url);
+  if (isAllowedExternal(url)) shell.openExternal(url);
 });
 
 // ---- Ventana -------------------------------------------------------------------
@@ -708,6 +721,10 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,                    // el renderer corre aislado (preload solo usa ipcRenderer)
+      webviewTag: false,                // sin <webview> (no cargar contenido remoto embebido)
+      allowRunningInsecureContent: false,
+      spellcheck: false,                // evita que Electron descargue diccionarios desde un CDN de Google
     },
   });
   win.setMenuBarVisibility(false);
@@ -717,12 +734,13 @@ function createWindow() {
   // No abrir ventanas nuevas dentro de la app; los enlaces http(s) van al
   // navegador del sistema. Y no permitir navegar fuera del archivo local.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
-    return { action: "deny" };
+    if (isAllowedExternal(url)) shell.openExternal(url); // solo dominios de la lista blanca
+    return { action: "deny" };                          // nunca abrir ventanas dentro de la app
   });
-  win.webContents.on("will-navigate", (e, url) => {
-    if (!String(url).startsWith("file://")) e.preventDefault();
-  });
+  // No permitir salir del archivo local, ni por navegación ni por redirección.
+  const blockNav = (e, url) => { if (!String(url).startsWith("file://")) e.preventDefault(); };
+  win.webContents.on("will-navigate", blockNav);
+  win.webContents.on("will-redirect", blockNav);
 }
 
 app.whenReady().then(() => {
